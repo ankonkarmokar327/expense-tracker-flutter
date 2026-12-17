@@ -3,13 +3,21 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 class DbHelper {
-  static Database? _database;
-  static Future<Database> get database async {
-    if (_database != null) {
-      return _database!;
+  // Database ekbar-i khola hobe. 4ta screen ek shathe load holeo ekta-i connection hobe
+  static Future<Database>? _dbFuture;
+
+  static Future<Database> get database {
+    return _dbFuture ??= _openOnce();
+  }
+
+  static Future<Database> _openOnce() async {
+    try {
+      return await initDatabase();
+    } catch (_) {
+      // fail korle porer bar abar chesta korte parbe
+      _dbFuture = null;
+      rethrow;
     }
-    _database = await initDatabase();
-    return _database!;
   }
 
   static Future<Database> initDatabase() async {
@@ -52,6 +60,22 @@ CREATE TABLE summary(
 
     final result = await db.query("summary", where: "id = ?", whereArgs: [1]);
 
+    // Row na thakle crash na kore notun row baniye dey
+    if (result.isEmpty) {
+      final Map<String, dynamic> fresh = {
+        "id": 1,
+        "totalIncome": 0.0,
+        "totalExpense": 0.0,
+        "balance": 0.0,
+      };
+      await db.insert(
+        "summary",
+        fresh,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      return fresh;
+    }
+
     return result.first;
   }
 
@@ -63,28 +87,50 @@ CREATE TABLE summary(
   }) async {
     final db = await database;
 
-    await db.update(
-      "summary",
-      {
-        "totalIncome": totalIncome,
-        "totalExpense": totalExpense,
-        "balance": balance,
-      },
-      where: "id = ?",
-      whereArgs: [1],
-    );
+    await db.insert("summary", {
+      "id": 1,
+      "totalIncome": totalIncome,
+      "totalExpense": totalExpense,
+      "balance": balance,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Reset Summary
   static Future<void> resetSummary() async {
+    await updateSummary(totalIncome: 0, totalExpense: 0, balance: 0);
+  }
+
+  /// afterId er pore thaka transaction gulor Income / Expense er jog
+  static Future<Map<String, double>> getTotals({int afterId = 0}) async {
     final db = await database;
 
-    await db.update(
-      "summary",
-      {"totalIncome": 0, "totalExpense": 0, "balance": 0},
-      where: "id = ?",
-      whereArgs: [1],
+    final rows = await db.rawQuery(
+      "SELECT type, SUM(amount) AS total FROM transactions "
+      "WHERE id > ? GROUP BY type",
+      [afterId],
     );
+
+    double income = 0.0;
+    double expense = 0.0;
+
+    for (final row in rows) {
+      final total = ((row["total"] ?? 0) as num).toDouble();
+      if (row["type"] == "Income") {
+        income += total;
+      } else {
+        expense += total;
+      }
+    }
+
+    return {"income": income, "expense": expense};
+  }
+
+  /// Shobcheye boro transaction id (reset er somoy lagbe)
+  static Future<int> getMaxTransactionId() async {
+    final db = await database;
+    final rows = await db.rawQuery("SELECT MAX(id) AS maxId FROM transactions");
+    if (rows.isEmpty) return 0;
+    return (rows.first["maxId"] as int?) ?? 0;
   }
 
   ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -108,8 +154,10 @@ CREATE TABLE summary(
     );
   }
 
-  /// Home Screen Only Data
-  static Future<List<TransctionModel>> getHomeTransactions() async {
+  /// Home Screen Only Data (limit: transaction onek holeo Home slow hobe na)
+  static Future<List<TransctionModel>> getHomeTransactions({
+    int limit = 50,
+  }) async {
     final db = await database;
 
     final List<Map<String, dynamic>> maps = await db.query(
@@ -117,6 +165,7 @@ CREATE TABLE summary(
       where: "showHome = ?",
       whereArgs: [1],
       orderBy: "id DESC",
+      limit: limit,
     );
 
     return List.generate(

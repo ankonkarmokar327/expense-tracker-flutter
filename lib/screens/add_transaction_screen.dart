@@ -15,8 +15,16 @@ class AddTransactionScreen extends StatefulWidget {
 class _AddTransactionScreenState extends State<AddTransactionScreen> {
   final TransactionService service = TransactionService();
 
+  // Double tap korle duibar save / duibar pop hoye app crash korto, ei flag seta thamay
+  bool isSaving = false;
+
   Future<void> saveTransaction() async {
-    if (_formKey.currentState!.validate()) {
+    if (isSaving) return;
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => isSaving = true);
+
+    try {
       double amount = double.parse(amountController.text.trim());
 
       TransctionModel transaction = TransctionModel(
@@ -26,20 +34,27 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         type: selectedType,
         category: selectedCategory,
         date: widget.transaction?.date ?? DateTime.now().toString(),
-        showHome: 1,
+        // Edit korle ager showHome-i thakbe (Home theke delete kora transaction
+        // edit korle abar Home e phire ashbe na)
+        showHome: widget.transaction?.showHome ?? 1,
       );
 
+      // add / update er por summary service nijei recalculate kore
       if (widget.transaction == null) {
         await service.addTransaction(transaction);
       } else {
         await service.updateTransaction(transaction);
       }
 
-      await service.recalculateSummary();
-
       if (!mounted) return;
 
       Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Something went wrong. Please try again.")),
+      );
     }
   }
 
@@ -53,6 +68,17 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   String selectedCategory = "Food";
 
+  // Dropdown e je value nei oi value dile app crash kore, tai check korar jonno
+  static const List<String> _types = ["Income", "Expense"];
+  static const List<String> _categories = [
+    "Food",
+    "Transport",
+    "Shopping",
+    "Health",
+    "Salary",
+    "Others",
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -62,9 +88,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
       amountController.text = widget.transaction!.amount.toString();
 
-      selectedType = widget.transaction!.type;
+      if (_types.contains(widget.transaction!.type)) {
+        selectedType = widget.transaction!.type;
+      }
 
-      selectedCategory = widget.transaction!.category;
+      if (_categories.contains(widget.transaction!.category)) {
+        selectedCategory = widget.transaction!.category;
+      }
     }
   }
 
@@ -163,7 +193,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                       return "Enter amount";
                     }
                     final parsed = double.tryParse(value.trim());
-                    if (parsed == null) {
+                    if (parsed == null || !parsed.isFinite) {
                       return "Enter a valid number";
                     }
                     if (parsed <= 0) {

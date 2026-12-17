@@ -27,9 +27,14 @@ class HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> loadTransactions() async {
-    transactions = await service.getTransactions();
+    final data = await service.getTransactions();
 
-    setState(() {});
+    // Screen bondho hoye gele setState korle error ashto
+    if (!mounted) return;
+
+    setState(() {
+      transactions = data;
+    });
   }
 
   @override
@@ -40,7 +45,7 @@ class HistoryScreenState extends State<HistoryScreen> {
       String today = DateTime.now().toString().substring(0, 10);
 
       filteredTransactions = transactions.where((transaction) {
-        return transaction.date.contains(today);
+        return transaction.date.startsWith(today);
       }).toList();
     }
 
@@ -48,7 +53,7 @@ class HistoryScreenState extends State<HistoryScreen> {
       String currentMonth = DateTime.now().toString().substring(0, 7);
 
       filteredTransactions = transactions.where((transaction) {
-        return transaction.date.contains(currentMonth);
+        return transaction.date.startsWith(currentMonth);
       }).toList();
     }
 
@@ -139,10 +144,22 @@ class HistoryScreenState extends State<HistoryScreen> {
                           child: const Icon(Icons.delete, color: Colors.white),
                         ),
 
+                        // History theke delete = permanent delete
+                        // (Home, Notification, Analytics shob jaygaya theke jabe)
                         onDismissed: (_) async {
-                          await service.deleteTransaction(transaction.id!);
+                          final id = transaction.id!;
 
-                          await loadTransactions();
+                          // Dismissible niyom: age list theke shoriye dite hobe,
+                          // na hole "dismissed Dismissible is still part of the tree" error
+                          setState(() {
+                            transactions.removeWhere((t) => t.id == id);
+                          });
+
+                          try {
+                            await service.deleteTransaction(id);
+                          } catch (_) {
+                            await loadTransactions();
+                          }
                         },
 
                         child: Container(
@@ -172,8 +189,6 @@ class HistoryScreenState extends State<HistoryScreen> {
 
                               if (result == true) {
                                 await loadTransactions();
-
-                                setState(() {});
                               }
 
                               if (mounted) {
@@ -209,7 +224,7 @@ class HistoryScreenState extends State<HistoryScreen> {
                                 Text(
                                   DateFormat(
                                     "dd MMM yyyy • hh:mm a",
-                                  ).format(DateTime.parse(transaction.date)),
+                                  ).format(transaction.parsedDate),
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: Colors.grey,

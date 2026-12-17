@@ -31,17 +31,22 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> loadTransactions() async {
-    transactions = await service.getHomeTransactions();
+    final data = await service.getHomeTransactions();
 
     Map<String, dynamic> summary = await DbHelper.getSummary();
 
-    totalIncome = (summary["totalIncome"] ?? 0).toDouble();
+    // Screen bondho hoye gele setState korle error ashto
+    if (!mounted) return;
 
-    totalExpense = (summary["totalExpense"] ?? 0).toDouble();
+    setState(() {
+      transactions = data;
 
-    balance = (summary["balance"] ?? 0).toDouble();
+      totalIncome = (summary["totalIncome"] ?? 0).toDouble();
 
-    setState(() {});
+      totalExpense = (summary["totalExpense"] ?? 0).toDouble();
+
+      balance = (summary["balance"] ?? 0).toDouble();
+    });
   }
 
   @override
@@ -360,11 +365,20 @@ class HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
 
+                          // Home theke delete = shudhu Home theke lukano
+                          // (History o Notification e transaction thakbe)
                           onDismissed: (direction) async {
+                            final id = transaction.id!;
+
                             setState(() {
-                              transactions.removeAt(index);
+                              transactions.removeWhere((t) => t.id == id);
                             });
-                            await DbHelper.hideFromHome(transaction.id!);
+
+                            try {
+                              await DbHelper.hideFromHome(id);
+                            } catch (_) {
+                              await loadTransactions();
+                            }
                           },
                           child: Card(
                             margin: const EdgeInsets.only(bottom: 10),
@@ -397,7 +411,7 @@ class HomeScreenState extends State<HomeScreen> {
                                   Text(
                                     DateFormat(
                                       "dd MMM yyyy • hh:mm a",
-                                    ).format(DateTime.parse(transaction.date)),
+                                    ).format(transaction.parsedDate),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey,
