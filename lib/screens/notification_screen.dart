@@ -45,7 +45,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   Future<void> hideNotification(int id) async {
     final prefs = await SharedPreferences.getInstance();
-    hiddenIds.add(id.toString());
+    if (!hiddenIds.contains(id.toString())) {
+      hiddenIds.add(id.toString());
+    }
     await prefs.setStringList("hiddenNotifications", hiddenIds);
   }
 
@@ -161,11 +163,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
                           ),
                           child: const Icon(Icons.delete, color: Colors.white),
                         ),
+                        // Notification theke delete = shudhu Notification theke lukano
+                        // (Home / History te transaction thakbe)
                         onDismissed: (_) async {
+                          final id = t.id!;
                           setState(() {
-                            transactions.removeAt(index);
+                            transactions.removeWhere((x) => x.id == id);
                           });
-                          await hideNotification(t.id!);
+                          await hideNotification(id);
                         },
                         child: Container(
                           margin: const EdgeInsets.only(bottom: 12),
@@ -205,7 +210,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             subtitle: Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: Text(
-                                "${t.category} • ${DateFormat("dd MMM yyyy • hh:mm a").format(DateTime.parse(t.date))}",
+                                "${t.category} • ${DateFormat("dd MMM yyyy • hh:mm a").format(t.parsedDate)}",
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: Colors.grey,
